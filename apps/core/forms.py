@@ -169,9 +169,13 @@ class LocalForm(forms.ModelForm):
             "capacidade",
             "valor",
             "foto",
+            "qr_code",
             "ordem",
             "ativo",
         ]
+        labels = {
+            "qr_code": "QR code do espaço",
+        }
         widgets = {
             "descricao": forms.Textarea(attrs={"rows": 3, "class": "field"}),
             "categoria": forms.Select(attrs=CAMPO_TEXTO),
@@ -181,6 +185,9 @@ class LocalForm(forms.ModelForm):
             "capacidade": forms.NumberInput(attrs={**CAMPO_TEXTO, "min": "0"}),
             "ordem": forms.NumberInput(attrs={**CAMPO_TEXTO, "min": "0"}),
             "foto": forms.ClearableFileInput(attrs={"accept": "image/*", **CAMPO_ARQUIVO}),
+            "qr_code": forms.ClearableFileInput(
+                attrs={"accept": "image/*", **CAMPO_ARQUIVO}
+            ),
             "ativo": forms.CheckboxInput(attrs=CAMPO_CHECKBOX),
         }
 

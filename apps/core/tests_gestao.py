@@ -273,6 +273,34 @@ class LocaisTests(TestCase):
         self.assertEqual(local.slug, "salao-de-festas")
         self.assertTrue(local.foto)
 
+    def test_cria_espaco_com_qr_de_confirmacao(self):
+        resposta = self.client.post(
+            reverse("locais", args=[self.condominio.slug]),
+            {
+                "nome": "Churrasqueira",
+                "categoria": Local.Categoria.CHURRASQUEIRA,
+                "capacidade": "0",
+                "valor": "0.00",
+                "qr_code": imagem("qr.png"),
+                "ordem": "0",
+                "ativo": "on",
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 302)
+        local = Local.all_objects.get(
+            condominio=self.condominio, nome="Churrasqueira"
+        )
+        self.assertTrue(local.qr_code)
+        self.assertTrue(local.exige_confirmacao_uso)
+
+    def test_espaco_sem_qr_nao_exige_confirmacao(self):
+        local = Local.objects.create(
+            condominio=self.condominio, nome="Quadra", slug="quadra"
+        )
+
+        self.assertFalse(local.exige_confirmacao_uso)
+
     def test_edita_valor_do_espaco(self):
         local = Local.objects.create(
             condominio=self.condominio, nome="Quiosque", slug="quiosque"

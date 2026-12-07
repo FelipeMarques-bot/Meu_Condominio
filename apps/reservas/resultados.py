@@ -55,6 +55,7 @@ def reservas_para_confirmar_hoje(usuario, condominio):
             checkin_em__isnull=True,
             nao_usado=False,
         )
+        .exclude(local__qr_code="")
         .filter(Q(solicitante=usuario) | Q(unidade__in=unidades))
         .select_related("local", "unidade")
         .distinct()
@@ -95,6 +96,7 @@ def reservas_sem_checkin(condominio, dias: int = 7):
             inicio__lte=agora,
             inicio__gte=agora - timedelta(days=dias),
         )
+        .exclude(local__qr_code="")
         .select_related("local", "unidade", "solicitante")
         .order_by("-inicio")
     )

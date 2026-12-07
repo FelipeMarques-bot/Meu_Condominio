@@ -10,7 +10,7 @@
 
   <h1 class="mt-3 font-display text-3xl font-light tracking-[-0.02em] sm:text-4xl">Check-in do quiosque</h1>
   <p class="mt-2 text-sm text-muted">
-    O morador confirma o uso escaneando o QR fixo no quiosque. Se ele não escanear, você recebe um aviso e pode marcar aqui se o espaço foi usado ou não.
+    O morador confirma o uso escaneando o QR fixo no quiosque. Só os espaços com QR anexado exigem confirmação; se ele não escanear, você recebe um aviso e pode marcar aqui se o espaço foi usado ou não.
   </p>
 
   <div class="mt-5 flex flex-wrap gap-3">
@@ -56,7 +56,9 @@
             </div>
             <div class="text-right">
               <p class="font-mono text-sm tracking-[0.25em]">{{ reserva.codigo_checkin }}</p>
-              {% if reserva.nao_usado %}
+              {% if not reserva.local.qr_code %}
+                <p class="mt-1 text-[0.65rem] font-semibold text-muted">Confirmação não exigida</p>
+              {% elif reserva.nao_usado %}
                 <p class="mt-1 text-[0.65rem] font-semibold text-warn">Não usado · crédito liberado</p>
               {% elif reserva.checkin_em %}
                 <p class="mt-1 text-[0.65rem] font-semibold text-ok">Uso confirmado</p>
@@ -66,7 +68,7 @@
             </div>
           </div>
 
-          {% if not reserva.checkin_em and not reserva.nao_usado %}
+          {% if reserva.local.qr_code and not reserva.checkin_em and not reserva.nao_usado %}
             <div class="mt-3 flex flex-wrap gap-2 border-t border-line/60 pt-3">
               <form method="post" action="{% url 'marcar_uso' slug=condominio.slug pk=reserva.pk %}">
                 {% csrf_token %}

@@ -959,7 +959,9 @@ def _reserva_do_usuario_hoje(request, condominio, local=None):
         inicio__date=hoje,
         nao_usado=False,
         checkin_em__isnull=True,
-    ).filter(Q(solicitante=request.user) | Q(unidade__in=unidades))
+    ).exclude(local__qr_code="").filter(
+        Q(solicitante=request.user) | Q(unidade__in=unidades)
+    )
     if local is not None:
         reservas = reservas.filter(local=local)
     return reservas.select_related("local", "unidade").order_by("inicio")
@@ -996,6 +998,12 @@ def confirmar_uso_qr(request, slug, pk):
     ):
         raise PermissionDenied
     if request.method != "POST":
+        return redirect("quiosque", slug=slug)
+    if not reserva.local.exige_confirmacao_uso:
+        messages.info(
+            request,
+            f"O {reserva.local.nome} não exige confirmação de uso.",
+        )
         return redirect("quiosque", slug=slug)
     if reserva.status != Reserva.Status.CONFIRMADA:
         messages.error(request, "Só é possível confirmar reservas confirmadas.")

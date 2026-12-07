@@ -107,7 +107,7 @@ def enviar_lembretes_inicio(agora=None) -> int:
         lembrete_inicio_enviado=False,
         inicio__lte=limite,
         fim__gte=agora,
-    )
+    ).exclude(local__qr_code="")
     for reserva in reservas:
         reserva.lembrete_inicio_enviado = True
         reserva.save(update_fields=["lembrete_inicio_enviado", "atualizado_em"])
@@ -129,7 +129,7 @@ def alertar_falta_checkin(agora=None) -> int:
         inicio__lte=limite,
         inicio__gte=agora - timedelta(days=1),
         fim__gte=agora - timedelta(hours=6),
-    )
+    ).exclude(local__qr_code="")
     for reserva in reservas:
         reserva.aviso_falta_checkin_em = agora
         reserva.save(update_fields=["aviso_falta_checkin_em", "atualizado_em"])

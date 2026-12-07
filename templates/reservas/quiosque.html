@@ -14,7 +14,11 @@
       {% if local %}{{ local.nome }}{% else %}Quiosque{% endif %}
     </h1>
     <p class="mt-2 max-w-xl text-sm text-paper/85">
-      Você escaneou o QR code do quiosque. Confirme abaixo a reserva que está usando agora.
+      {% if local and not local.exige_confirmacao_uso %}
+        Este espaço não exige confirmação de uso — não há QR anexado.
+      {% else %}
+        Você escaneou o QR code do quiosque. Confirme abaixo a reserva que está usando agora.
+      {% endif %}
     </p>
     <p class="mt-3 text-xs text-paper/70">Agora: {{ agora|date:"d/m/Y H:i" }}</p>
   </div>
@@ -39,11 +43,18 @@
     </div>
   {% else %}
     <div class="mt-6 rounded-2xl border border-dashed border-line p-8 text-center">
-      <p class="font-display text-xl">Nenhuma reserva pendente hoje</p>
-      <p class="mt-2 text-sm text-muted">
-        Se você tem uma reserva para este horário, ela já foi confirmada ou não pertence à sua unidade.
-        Fale com a administração se precisar de ajuda.
-      </p>
+      {% if local and not local.exige_confirmacao_uso %}
+        <p class="font-display text-xl">Nenhuma confirmação necessária</p>
+        <p class="mt-2 text-sm text-muted">
+          Este espaço não exige confirmação de uso. Bom proveito!
+        </p>
+      {% else %}
+        <p class="font-display text-xl">Nenhuma reserva pendente hoje</p>
+        <p class="mt-2 text-sm text-muted">
+          Se você tem uma reserva para este horário, ela já foi confirmada ou não pertence à sua unidade.
+          Fale com a administração se precisar de ajuda.
+        </p>
+      {% endif %}
     </div>
   {% endif %}
 </main>

@@ -30,6 +30,14 @@ class Local(models.Model):
     capacidade = models.PositiveSmallIntegerField(default=0)
     valor = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"))
     foto = models.ImageField(upload_to="locais/", blank=True)
+    qr_code = models.ImageField(
+        upload_to="locais/qr/",
+        blank=True,
+        help_text=(
+            "Anexe a imagem do QR code afixado neste espaço. Sem a imagem, "
+            "o sistema não exige confirmação de uso das reservas."
+        ),
+    )
     ativo = models.BooleanField(default=True)
     ordem = models.PositiveSmallIntegerField(default=0)
     criado_em = models.DateTimeField(auto_now_add=True)
@@ -53,6 +61,11 @@ class Local(models.Model):
     @property
     def valor_formatado(self) -> str:
         return f"R$ {self.valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+    @property
+    def exige_confirmacao_uso(self) -> bool:
+        """Espaços com QR anexado exigem confirmação de uso das reservas."""
+        return bool(self.qr_code)
 
 
 class Reserva(models.Model):
