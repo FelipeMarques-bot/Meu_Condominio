@@ -35,11 +35,20 @@ class ReservaForm(forms.Form):
         widget=forms.Select(attrs=CAMPO_TEXTO),
     )
 
-    def __init__(self, *args, condominio, usuario, local: Local, **kwargs):
+    def __init__(
+        self,
+        *args,
+        condominio,
+        usuario,
+        local: Local,
+        unidades_com_credito=None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self.condominio = condominio
         self.usuario = usuario
         self.local = local
+        self.unidades_com_credito = set(unidades_com_credito or [])
         self.fields["unidade"].queryset = unidades_para_reserva(usuario, condominio)
 
     def clean(self):
@@ -113,7 +122,7 @@ class ReservaForm(forms.Form):
         limite = configuracao.limite_reservas_mes
         if unidade and unidade.limite_reservas_mes is not None:
             limite = unidade.limite_reservas_mes
-        if unidade and limite:
+        if unidade and limite and unidade.pk not in self.unidades_com_credito:
             inicio_mes = timezone.localtime(inicio).replace(
                 day=1, hour=0, minute=0, second=0, microsecond=0
             )
@@ -125,6 +134,7 @@ class ReservaForm(forms.Form):
                     inicio__lt=fim_mes,
                 )
                 .exclude(status__in=[Reserva.Status.CANCELADA, Reserva.Status.EXPIRADA])
+                .exclude(nao_usado=True)
                 .count()
             )
             if quantidade >= limite:

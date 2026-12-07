@@ -14,6 +14,18 @@ urlpatterns = [
         views.cancelar_espera,
         name="cancelar_espera",
     ),
+    path("c/<slug:slug>/quiosque/", views.quiosque, name="quiosque"),
+    path("c/<slug:slug>/quiosque/qr/", views.quiosque_qr, name="quiosque_qr"),
+    path(
+        "c/<slug:slug>/quiosque/<slug:local_slug>/",
+        views.quiosque,
+        name="quiosque_local",
+    ),
+    path(
+        "c/<slug:slug>/quiosque/<slug:local_slug>/qr/",
+        views.quiosque_qr,
+        name="quiosque_local_qr",
+    ),
     path("c/<slug:slug>/checkin/", views.checkin, name="checkin"),
     path("c/<slug:slug>/relatorios/", views.relatorios, name="relatorios"),
     path("c/<slug:slug>/reservas/", views.minhas_reservas, name="minhas_reservas"),
@@ -33,6 +45,11 @@ urlpatterns = [
         "c/<slug:slug>/reservas/<int:pk>/checkin/",
         views.confirmar_uso,
         name="confirmar_uso",
+    ),
+    path(
+        "c/<slug:slug>/reservas/<int:pk>/uso/",
+        views.confirmar_uso_qr,
+        name="confirmar_uso_qr",
     ),
     path("c/<slug:slug>/reservas/<int:pk>/pagamento/", views.pagamento, name="pagamento"),
     path(
@@ -65,5 +82,15 @@ urlpatterns = [
         "c/<slug:slug>/painel/reservas/<int:pk>/rejeitar/",
         views.rejeitar_reserva,
         name="rejeitar_reserva",
+    ),
+    path(
+        "c/<slug:slug>/painel/reservas/<int:pk>/uso/",
+        views.marcar_uso,
+        name="marcar_uso",
+    ),
+    path(
+        "c/<slug:slug>/painel/reservas/<int:pk>/nao-usado/",
+        views.marcar_nao_usado,
+        name="marcar_nao_usado",
     ),
 ]

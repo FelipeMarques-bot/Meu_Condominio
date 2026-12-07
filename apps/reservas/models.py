@@ -69,6 +69,11 @@ class Reserva(models.Model):
         AMARELO = "amarelo", "Conferir"
         VERMELHO = "vermelho", "Divergente"
 
+    class OrigemCheckin(models.TextChoices):
+        QR = "qr", "QR do quiosque"
+        FOTO = "foto", "Foto do morador"
+        SINDICO = "sindico", "Síndico"
+
     condominio = models.ForeignKey(
         Condominio, on_delete=models.CASCADE, related_name="reservas"
     )
@@ -128,7 +133,33 @@ class Reserva(models.Model):
         null=True,
         blank=True,
         related_name="checkins_confirmados",
-        help_text="Quem confirmou o uso do espaço com foto.",
+        help_text="Quem confirmou o uso do espaço.",
+    )
+    checkin_origem = models.CharField(
+        max_length=10,
+        choices=OrigemCheckin.choices,
+        blank=True,
+        help_text="Como o uso foi confirmado: QR do quiosque, foto ou síndico.",
+    )
+    nao_usado = models.BooleanField(
+        default=False,
+        help_text="O síndico confirmou que o espaço não foi usado.",
+    )
+    aviso_falta_checkin_em = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Quando o síndico foi avisado de que o QR não foi escaneado.",
+    )
+    lembrete_inicio_enviado = models.BooleanField(default=False)
+    credito_concedido_em = models.DateTimeField(null=True, blank=True)
+    credito_usado_em = models.DateTimeField(null=True, blank=True)
+    credito_de = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="creditos_usados",
+        help_text="Reserva que originou o crédito usado nesta.",
     )
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
@@ -184,6 +215,18 @@ class Reserva(models.Model):
     @property
     def pix_vencido(self) -> bool:
         return bool(self.pix_expira_em and timezone.now() > self.pix_expira_em)
+
+    @property
+    def uso_confirmado(self) -> bool:
+        return self.checkin_em is not None
+
+    @property
+    def credito_disponivel(self) -> bool:
+        return bool(
+            self.nao_usado
+            and self.credito_concedido_em
+            and self.credito_usado_em is None
+        )
 
 
 class ListaEspera(models.Model):

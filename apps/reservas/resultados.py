@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db.models import Q
 from django.utils import timezone
 
@@ -51,11 +53,50 @@ def reservas_para_confirmar_hoje(usuario, condominio):
             status=Reserva.Status.CONFIRMADA,
             inicio__date=timezone.localdate(),
             checkin_em__isnull=True,
+            nao_usado=False,
         )
         .filter(Q(solicitante=usuario) | Q(unidade__in=unidades))
         .select_related("local", "unidade")
         .distinct()
         .order_by("inicio")
+    )
+
+
+def reservas_nao_usadas(usuario, condominio):
+    """Reservas marcadas como não usadas com crédito ainda disponível."""
+    if not usuario.is_authenticated:
+        return Reserva.objects.none()
+    unidades = unidades_do_usuario(usuario, condominio)
+    return (
+        Reserva.objects.filter(
+            condominio=condominio,
+            nao_usado=True,
+            credito_concedido_em__isnull=False,
+            credito_usado_em__isnull=True,
+        )
+        .filter(Q(solicitante=usuario) | Q(unidade__in=unidades))
+        .select_related("local", "unidade")
+        .distinct()
+        .order_by("-inicio")
+    )
+
+
+def reservas_sem_checkin(condominio, dias: int = 7):
+    """Reservas confirmadas que já começaram e não tiveram o QR escaneado."""
+    if condominio is None:
+        return Reserva.objects.none()
+    agora = timezone.now()
+    return (
+        Reserva.objects.filter(
+            condominio=condominio,
+            status=Reserva.Status.CONFIRMADA,
+            checkin_em__isnull=True,
+            nao_usado=False,
+            inicio__lte=agora,
+            inicio__gte=agora - timedelta(days=dias),
+        )
+        .select_related("local", "unidade", "solicitante")
+        .order_by("-inicio")
     )
 
 

@@ -42,6 +42,7 @@
           </div>
 
           <div class="flex shrink-0 items-center gap-2">
+            <a href="{% url 'quiosque_local_qr' slug=condominio.slug local_slug=local.slug %}" target="_blank" class="btn btn-ghost px-3 py-2 text-xs">QR do quiosque</a>
             <a href="{% url 'local_editar' slug=condominio.slug pk=local.pk %}" class="btn btn-ghost px-3 py-2 text-xs">Editar</a>
             <form method="post" action="{% url 'local_alternar' slug=condominio.slug pk=local.pk %}">
               {% csrf_token %}

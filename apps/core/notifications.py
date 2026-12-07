@@ -118,15 +118,17 @@ def notificar_nova_analise(reserva) -> None:
 def notificar_reserva_confirmada(reserva) -> None:
     if not reserva.solicitante or not reserva.solicitante.email:
         return
+    link = f"{settings.SITE_URL}/c/{reserva.condominio.slug}/quiosque/"
     _enviar_email(
         f"Reserva confirmada · {reserva.local.nome}",
         (
             "Sua reserva foi confirmada.\n\n"
             f"Espaço: {reserva.local.nome}\n"
-            f"Data: {_data_hora(reserva)}\n"
-            f"Código de check-in: {reserva.codigo_checkin}\n\n"
-            "No dia da reserva, abra o app e tire uma foto do espaço para "
-            "confirmar o uso. O código e o QR code continuam válidos para a portaria."
+            f"Data: {_data_hora(reserva)}\n\n"
+            "No dia da reserva, escaneie o QR code do quiosque para confirmar o uso:\n"
+            f"{link}\n\n"
+            f"Código de apoio: {reserva.codigo_checkin}\n"
+            "Se não conseguir escanear, avise a administração pelo app."
         ),
         [reserva.solicitante.email],
     )
@@ -220,15 +222,114 @@ def notificar_prazo_vencido(reserva) -> None:
 def notificar_lembrete_reserva(reserva) -> None:
     if not reserva.solicitante or not reserva.solicitante.email:
         return
+    link = f"{settings.SITE_URL}/c/{reserva.condominio.slug}/quiosque/"
     _enviar_email(
         f"Lembrete de reserva · {reserva.local.nome}",
         (
             "Sua reserva é amanhã.\n\n"
             f"Espaço: {reserva.local.nome}\n"
+            f"Data: {_data_hora(reserva)}\n\n"
+            "No dia, escaneie o QR code do quiosque para confirmar o uso:\n"
+            f"{link}\n"
+        ),
+        [reserva.solicitante.email],
+    )
+
+
+def notificar_lembrete_inicio(reserva) -> None:
+    """Avisa o morador no horário em que a reserva começa."""
+    if not reserva.solicitante or not reserva.solicitante.email:
+        return
+    link = f"{settings.SITE_URL}/c/{reserva.condominio.slug}/quiosque/"
+    _enviar_email(
+        f"Sua reserva começa agora · {reserva.local.nome}",
+        (
+            "Sua reserva começa agora.\n\n"
+            f"Espaço: {reserva.local.nome}\n"
+            f"Data: {_data_hora(reserva)}\n\n"
+            "Escaneie o QR code do quiosque para confirmar o uso:\n"
+            f"{link}\n\n"
+            "Se não conseguir escanear, avise a administração."
+        ),
+        [reserva.solicitante.email],
+    )
+
+
+def notificar_falta_checkin(reserva) -> None:
+    """Avisa o síndico de que o QR code não foi escaneado no dia."""
+    assunto = f"QR não escaneado · {reserva.local.nome}"
+    telefone = reserva.solicitante.telefone if reserva.solicitante else ""
+    wa = link_whatsapp(
+        telefone,
+        (
+            f"Olá! Não registramos o uso do {reserva.local.nome} em "
+            f"{_data_hora(reserva)}. Você usou o espaço? "
+            "Precisamos confirmar para liberar ou gerar o crédito da reserva."
+        ),
+    )
+    linha_wa = f"WhatsApp do morador: {wa}\n\n" if wa else ""
+    corpo = (
+        "O QR code do quiosque não foi escaneado para esta reserva.\n\n"
+        f"Espaço: {reserva.local.nome}\n"
+        f"Unidade: {reserva.unidade.rotulo}\n"
+        f"Morador: {reserva.solicitante or '—'}\n"
+        f"Data: {_data_hora(reserva)}\n\n"
+        f"{linha_wa}"
+        "Fale com o morador pelo WhatsApp e marque no painel se o espaço foi usado. "
+        "Se não foi, a reserva fica como crédito para um novo agendamento."
+    )
+    _enviar_email(assunto, corpo, emails_administradores(reserva.condominio))
+    enviar_telegram(
+        reserva.condominio,
+        f"{assunto}\n{reserva.unidade.rotulo} · {_data_hora(reserva)}",
+    )
+
+
+def notificar_nao_usado(reserva) -> None:
+    if not reserva.solicitante or not reserva.solicitante.email:
+        return
+    link = f"{settings.SITE_URL}/c/{reserva.condominio.slug}/reservar/{reserva.local.slug}/"
+    _enviar_email(
+        f"Reserva não usada · crédito liberado · {reserva.local.nome}",
+        (
+            "O síndico confirmou que o espaço não foi usado.\n\n"
+            f"Espaço: {reserva.local.nome}\n"
+            f"Data: {_data_hora(reserva)}\n\n"
+            "Você recebeu um crédito para um novo agendamento. "
+            f"Reserve outro dia em: {link}\n"
+        ),
+        [reserva.solicitante.email],
+    )
+
+
+def notificar_uso_confirmado(reserva) -> None:
+    if not reserva.solicitante or not reserva.solicitante.email:
+        return
+    _enviar_email(
+        f"Uso confirmado · {reserva.local.nome}",
+        (
+            "O síndico confirmou o uso da sua reserva.\n\n"
+            f"Espaço: {reserva.local.nome}\n"
             f"Data: {_data_hora(reserva)}\n"
-            f"Código de check-in: {reserva.codigo_checkin}\n\n"
-            "No dia da reserva, confirme o uso com uma foto pelo app. "
-            "O código e o QR code também servem para a portaria."
+        ),
+        [reserva.solicitante.email],
+    )
+
+
+def notificar_credito_aplicado(reserva) -> None:
+    if not reserva.solicitante or not reserva.solicitante.email:
+        return
+    link = f"{settings.SITE_URL}/c/{reserva.condominio.slug}/quiosque/"
+    _enviar_email(
+        f"Crédito aplicado · reserva confirmada · {reserva.local.nome}",
+        (
+            "Seu crédito foi usado nesta reserva e ela já está confirmada.\n\n"
+            f"Espaço: {reserva.local.nome}\n"
+            f"Data: {_data_hora(reserva)}\n\n"
+            "No dia, escaneie o QR code do quiosque para confirmar o uso:\n"
+            f"{link}\n\n"
+            f"Código de apoio: {reserva.codigo_checkin}\n"
+            "Não é necessário enviar novo comprovante."
         ),
         [reserva.solicitante.email],
     )

@@ -124,6 +124,39 @@
     {% endif %}
   </section>
 
+  {% if sem_checkin %}
+    <section class="mt-9">
+      <h2 class="font-display text-2xl">QR não escaneado</h2>
+      <p class="mt-1 text-sm text-muted">Reservas confirmadas que já começaram. Cobre o morador ou marque o que aconteceu.</p>
+      <ul class="mt-4 space-y-3">
+        {% for reserva in sem_checkin %}
+          <li class="card border-warn/30 p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p class="font-display text-lg leading-tight">{{ reserva.local.nome }} · {{ reserva.unidade.rotulo }}</p>
+                <p class="mt-1 text-xs text-muted">{{ reserva.inicio|date:"d/m/Y H:i" }} às {{ reserva.fim|time:"H:i" }}</p>
+                {% if reserva.solicitante %}<p class="mt-1 text-xs text-muted">{{ reserva.solicitante }}</p>{% endif %}
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                {% if reserva.whatsapp_url %}
+                  <a href="{{ reserva.whatsapp_url }}" target="_blank" class="btn border border-ok/40 px-3 py-2 text-xs text-ok">WhatsApp</a>
+                {% endif %}
+                <form method="post" action="{% url 'marcar_uso' slug=condominio.slug pk=reserva.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-primary px-3 py-2 text-xs">Usou</button>
+                </form>
+                <form method="post" action="{% url 'marcar_nao_usado' slug=condominio.slug pk=reserva.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn border border-warn/40 px-3 py-2 text-xs text-warn">Não usou</button>
+                </form>
+              </div>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
   <section class="mt-9">
     <h2 class="font-display text-2xl">Próximas reservas confirmadas</h2>
     {% if proximas %}

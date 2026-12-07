@@ -8,7 +8,7 @@ from django.core.cache import cache
 logger = logging.getLogger(__name__)
 
 CHAVE_AGENDADOR = "agendador:prazos"
-INTERVALO_SEGUNDOS = 6 * 60 * 60
+INTERVALO_SEGUNDOS = 5 * 60
 
 
 def _em_testes() -> bool:

@@ -78,7 +78,16 @@
           </p>
         </div>
 
-        <button type="submit" class="btn btn-primary hidden w-full sm:inline-flex sm:w-auto">Reservar e ir para o Pix</button>
+        {% if creditos %}
+          <div class="rounded-2xl border border-ok/30 bg-ok/10 p-4 text-xs leading-relaxed text-muted">
+            <p class="font-semibold text-ok">Você tem crédito de reserva não usada.</p>
+            <p class="mt-1">Se escolher a unidade com crédito, a reserva é confirmada na hora, sem novo pagamento e sem consumir o limite mensal.</p>
+          </div>
+        {% endif %}
+
+        <button type="submit" class="btn btn-primary hidden w-full sm:inline-flex sm:w-auto">
+          {% if creditos %}Reservar com crédito{% else %}Reservar e ir para o Pix{% endif %}
+        </button>
       </form>
     </section>
 
@@ -124,7 +133,7 @@
         <p class="font-display text-lg leading-tight">{{ local.valor_formatado }}</p>
       </div>
       <button type="submit" form="form-reserva" class="btn btn-primary flex-1 justify-center">
-        Reservar com Pix
+        {% if creditos %}Reservar com crédito{% else %}Reservar com Pix{% endif %}
       </button>
     </div>
   </div>

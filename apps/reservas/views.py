@@ -10,18 +10,21 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Case, Count, IntegerField, Q, Sum, Value, When
 from django.http import FileResponse, Http404, HttpResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, redirect, render, reverse
 from django.utils import timezone
 from django.utils.formats import date_format
 
 from apps.core.models import ConfiguracaoCondominio
 from apps.core.notifications import (
     link_whatsapp,
+    notificar_credito_aplicado,
+    notificar_nao_usado,
     notificar_nova_analise,
     notificar_reserva_cancelada,
     notificar_reserva_confirmada,
     notificar_reserva_criada,
     notificar_reserva_rejeitada,
+    notificar_uso_confirmado,
 )
 from apps.core.permissoes import (
     pode_gerir,
@@ -39,7 +42,12 @@ from .forms import ComprovanteForm, ListaEsperaForm, ReservaForm
 from .models import ListaEspera, Local, Reserva
 from .ocr import analisar_comprovante
 from .prazos import liberar_lista_espera
-from .resultados import esperas_avisadas_nao_vistas, resultados_nao_vistos
+from .resultados import (
+    esperas_avisadas_nao_vistas,
+    reservas_nao_usadas,
+    reservas_sem_checkin,
+    resultados_nao_vistos,
+)
 
 HOLD_HORAS = 2
 
@@ -54,6 +62,22 @@ def _condominio(request):
 def _configuracao(condominio):
     configuracao, _ = ConfiguracaoCondominio.objects.get_or_create(condominio=condominio)
     return configuracao
+
+
+def _com_whatsapp(reservas):
+    """Anexa o link de WhatsApp do morador para o síndico cobrar o uso."""
+    for reserva in reservas:
+        telefone = reserva.solicitante.telefone if reserva.solicitante else ""
+        reserva.whatsapp_url = link_whatsapp(
+            telefone,
+            (
+                f"Olá! Não registramos o uso do {reserva.local.nome} em "
+                f"{timezone.localtime(reserva.inicio):%d/%m/%Y às %H:%M}. "
+                "Você usou o espaço? Precisamos confirmar para liberar "
+                "ou gerar o crédito da reserva."
+            ),
+        )
+    return list(reservas)
 
 
 def _garantir_cobranca_pix(condominio, configuracao, reserva) -> bool:
@@ -101,6 +125,29 @@ def _reserva_para_usuario(request, pk):
     return reserva
 
 
+def _creditos_por_unidade(condominio, unidades, valor):
+    """Créditos disponíveis por unidade suficientes para o novo agendamento."""
+    ids = [unidade.pk for unidade in unidades]
+    if not ids:
+        return {}
+    reservas = (
+        Reserva.objects.filter(
+            condominio=condominio,
+            unidade_id__in=ids,
+            nao_usado=True,
+            credito_concedido_em__isnull=False,
+            credito_usado_em__isnull=True,
+            valor__gte=valor,
+        )
+        .select_related("local", "unidade")
+        .order_by("inicio")
+    )
+    creditos = {}
+    for reserva in reservas:
+        creditos.setdefault(reserva.unidade_id, reserva)
+    return creditos
+
+
 @login_required
 def reservar(request, slug, local_slug):
     condominio = _condominio(request)
@@ -108,6 +155,8 @@ def reservar(request, slug, local_slug):
         Local, condominio=condominio, slug=local_slug, ativo=True
     )
     configuracao = _configuracao(condominio)
+    unidades = list(unidades_para_reserva(request.user, condominio))
+    creditos = _creditos_por_unidade(condominio, unidades, local.valor)
 
     if request.method == "POST":
         form = ReservaForm(
@@ -115,19 +164,61 @@ def reservar(request, slug, local_slug):
             condominio=condominio,
             usuario=request.user,
             local=local,
+            unidades_com_credito=set(creditos),
         )
         if form.is_valid():
             agora = timezone.now()
-            reserva = Reserva.objects.create(
-                condominio=condominio,
-                local=local,
-                unidade=form.cleaned_data["unidade"],
-                solicitante=request.user,
-                inicio=form.cleaned_data["inicio"],
-                fim=form.cleaned_data["fim"],
-                valor=local.valor,
-                expira_em=agora + timedelta(hours=HOLD_HORAS),
-            )
+            unidade = form.cleaned_data["unidade"]
+            with transaction.atomic():
+                credito = (
+                    Reserva.objects.select_for_update()
+                    .filter(
+                        condominio=condominio,
+                        unidade=unidade,
+                        nao_usado=True,
+                        credito_concedido_em__isnull=False,
+                        credito_usado_em__isnull=True,
+                        valor__gte=local.valor,
+                    )
+                    .order_by("inicio")
+                    .first()
+                )
+                if credito is not None:
+                    reserva = Reserva.objects.create(
+                        condominio=condominio,
+                        local=local,
+                        unidade=unidade,
+                        solicitante=request.user,
+                        inicio=form.cleaned_data["inicio"],
+                        fim=form.cleaned_data["fim"],
+                        valor=local.valor,
+                        status=Reserva.Status.CONFIRMADA,
+                        confirmado_em=agora,
+                        credito_de=credito,
+                        codigo_checkin=gerar_codigo_checkin(condominio),
+                    )
+                    credito.credito_usado_em = agora
+                    credito.save(update_fields=["credito_usado_em", "atualizado_em"])
+                else:
+                    reserva = Reserva.objects.create(
+                        condominio=condominio,
+                        local=local,
+                        unidade=unidade,
+                        solicitante=request.user,
+                        inicio=form.cleaned_data["inicio"],
+                        fim=form.cleaned_data["fim"],
+                        valor=local.valor,
+                        expira_em=agora + timedelta(hours=HOLD_HORAS),
+                    )
+
+            if credito is not None:
+                notificar_credito_aplicado(reserva)
+                messages.success(
+                    request,
+                    "Crédito aplicado! A reserva já está confirmada, sem novo pagamento.",
+                )
+                return redirect("reserva_detalhe", slug=slug, pk=reserva.pk)
+
             notificar_reserva_criada(reserva)
             messages.success(
                 request,
@@ -139,7 +230,11 @@ def reservar(request, slug, local_slug):
             condominio=condominio,
             usuario=request.user,
             local=local,
-            initial={"data": request.GET.get("data", "")},
+            initial={
+                "data": request.GET.get("data", ""),
+                "unidade": request.GET.get("unidade", ""),
+            },
+            unidades_com_credito=set(creditos),
         )
 
     return render(
@@ -150,8 +245,9 @@ def reservar(request, slug, local_slug):
             "local": local,
             "configuracao": configuracao,
             "form": form,
-            "unidades": unidades_para_reserva(request.user, condominio),
+            "unidades": unidades,
             "reserva_bloqueada": reservas_bloqueadas(request.user, condominio),
+            "creditos": creditos,
         },
     )
 
@@ -274,6 +370,7 @@ def minhas_reservas(request, slug):
             "esperas": esperas,
             "esperas_novas": esperas_avisadas_nao_vistas(request.user, condominio),
             "resultados_novos": resultados_nao_vistos(request.user, condominio),
+            "nao_usadas": reservas_nao_usadas(request.user, condominio),
             "reserva_bloqueada": reservas_bloqueadas(request.user, condominio),
             "calendario": _calendario_do_mes(
                 request,
@@ -546,6 +643,7 @@ def painel(request, slug):
             "pendentes": pendentes,
             "esperas": esperas,
             "proximas": proximas,
+            "sem_checkin": _com_whatsapp(reservas_sem_checkin(condominio)),
             "total_confirmadas": confirmadas,
             "sla_vencido": sum(1 for reserva in pendentes if reserva.prazo_vencido),
             "ocr_vermelhos": ocr_vermelhos,
@@ -753,8 +851,14 @@ def checkin(request, slug):
         else:
             encontrada.checkin_em = timezone.now()
             encontrada.checkin_por = request.user
+            encontrada.checkin_origem = Reserva.OrigemCheckin.SINDICO
             encontrada.save(
-                update_fields=["checkin_em", "checkin_por", "atualizado_em"]
+                update_fields=[
+                    "checkin_em",
+                    "checkin_por",
+                    "checkin_origem",
+                    "atualizado_em",
+                ]
             )
             if encontrada.inicio.date() != hoje:
                 messages.warning(
@@ -782,6 +886,7 @@ def checkin(request, slug):
             "condominio": condominio,
             "reservas": do_dia,
             "encontrada": encontrada,
+            "sem_checkin": _com_whatsapp(reservas_sem_checkin(condominio, dias=2)),
         },
     )
 
@@ -820,11 +925,13 @@ def confirmar_uso(request, slug, pk):
                 reserva.checkin_foto = foto
                 reserva.checkin_em = timezone.now()
                 reserva.checkin_por = request.user
+                reserva.checkin_origem = Reserva.OrigemCheckin.FOTO
                 reserva.save(
                     update_fields=[
                         "checkin_foto",
                         "checkin_em",
                         "checkin_por",
+                        "checkin_origem",
                         "atualizado_em",
                     ]
                 )
@@ -841,6 +948,179 @@ def confirmar_uso(request, slug, pk):
             "reserva": reserva,
         },
     )
+
+
+def _reserva_do_usuario_hoje(request, condominio, local=None):
+    unidades = unidades_do_usuario(request.user, condominio)
+    hoje = timezone.localdate()
+    reservas = Reserva.objects.filter(
+        condominio=condominio,
+        status=Reserva.Status.CONFIRMADA,
+        inicio__date=hoje,
+        nao_usado=False,
+        checkin_em__isnull=True,
+    ).filter(Q(solicitante=request.user) | Q(unidade__in=unidades))
+    if local is not None:
+        reservas = reservas.filter(local=local)
+    return reservas.select_related("local", "unidade").order_by("inicio")
+
+
+@login_required
+def quiosque(request, slug, local_slug=None):
+    condominio = _condominio(request)
+    local = None
+    if local_slug:
+        local = get_object_or_404(
+            Local, condominio=condominio, slug=local_slug, ativo=True
+        )
+    reservas = _reserva_do_usuario_hoje(request, condominio, local)
+    return render(
+        request,
+        "reservas/quiosque.html",
+        {
+            "condominio": condominio,
+            "local": local,
+            "reservas": reservas,
+            "agora": timezone.localtime(),
+        },
+    )
+
+
+@login_required
+def confirmar_uso_qr(request, slug, pk):
+    condominio = _condominio(request)
+    reserva = get_object_or_404(Reserva, condominio=condominio, pk=pk)
+    if not (
+        pode_gerir(request.user, condominio)
+        or pode_ver_reserva(request.user, reserva)
+    ):
+        raise PermissionDenied
+    if request.method != "POST":
+        return redirect("quiosque", slug=slug)
+    if reserva.status != Reserva.Status.CONFIRMADA:
+        messages.error(request, "Só é possível confirmar reservas confirmadas.")
+        return redirect("quiosque", slug=slug)
+    if reserva.nao_usado:
+        messages.error(
+            request, "Esta reserva foi marcada como não usada pela administração."
+        )
+        return redirect("quiosque", slug=slug)
+    if reserva.checkin_em:
+        messages.info(request, "O uso desta reserva já foi confirmado.")
+        return redirect("quiosque", slug=slug)
+    if reserva.inicio.date() != timezone.localdate():
+        messages.error(request, "O QR do quiosque só confirma reservas do dia.")
+        return redirect("quiosque", slug=slug)
+
+    reserva.checkin_em = timezone.now()
+    reserva.checkin_por = request.user
+    reserva.checkin_origem = Reserva.OrigemCheckin.QR
+    reserva.save(
+        update_fields=[
+            "checkin_em",
+            "checkin_por",
+            "checkin_origem",
+            "atualizado_em",
+        ]
+    )
+    notificar_uso_confirmado(reserva)
+    messages.success(
+        request, f"Uso do {reserva.local.nome} confirmado. Bom proveito do espaço!"
+    )
+    return redirect("quiosque", slug=slug)
+
+
+@login_required
+@sindico_required
+def marcar_uso(request, slug, pk):
+    condominio = _condominio(request)
+    reserva = get_object_or_404(Reserva, condominio=condominio, pk=pk)
+    if request.method != "POST":
+        return redirect("checkin", slug=slug)
+    if reserva.nao_usado:
+        messages.error(request, "Esta reserva já foi marcada como não usada.")
+        return redirect("checkin", slug=slug)
+    if reserva.checkin_em:
+        messages.info(request, "O uso já estava confirmado.")
+        return redirect("checkin", slug=slug)
+
+    reserva.checkin_em = timezone.now()
+    reserva.checkin_por = request.user
+    reserva.checkin_origem = Reserva.OrigemCheckin.SINDICO
+    reserva.save(
+        update_fields=[
+            "checkin_em",
+            "checkin_por",
+            "checkin_origem",
+            "atualizado_em",
+        ]
+    )
+    notificar_uso_confirmado(reserva)
+    messages.success(request, "Uso confirmado pelo síndico.")
+    return redirect("checkin", slug=slug)
+
+
+@login_required
+@sindico_required
+def marcar_nao_usado(request, slug, pk):
+    condominio = _condominio(request)
+    reserva = get_object_or_404(Reserva, condominio=condominio, pk=pk)
+    if request.method != "POST":
+        return redirect("checkin", slug=slug)
+    if reserva.checkin_em:
+        messages.error(
+            request, "O uso já foi confirmado; não é possível marcar como não usado."
+        )
+        return redirect("checkin", slug=slug)
+    if reserva.nao_usado:
+        messages.info(request, "Esta reserva já está marcada como não usada.")
+        return redirect("checkin", slug=slug)
+
+    agora = timezone.now()
+    reserva.nao_usado = True
+    reserva.aviso_falta_checkin_em = reserva.aviso_falta_checkin_em or agora
+    if reserva.credito_concedido_em is None:
+        reserva.credito_concedido_em = agora
+    reserva.save(
+        update_fields=[
+            "nao_usado",
+            "aviso_falta_checkin_em",
+            "credito_concedido_em",
+            "atualizado_em",
+        ]
+    )
+    notificar_nao_usado(reserva)
+    messages.success(
+        request, "Reserva marcada como não usada. Crédito liberado para o morador."
+    )
+    return redirect("checkin", slug=slug)
+
+
+@login_required
+@sindico_required
+def quiosque_qr(request, slug, local_slug=None):
+    condominio = _condominio(request)
+    if local_slug:
+        local = get_object_or_404(
+            Local, condominio=condominio, slug=local_slug, ativo=True
+        )
+        url = request.build_absolute_uri(
+            reverse(
+                "quiosque_local",
+                kwargs={"slug": condominio.slug, "local_slug": local.slug},
+            )
+        )
+    else:
+        url = request.build_absolute_uri(
+            reverse("quiosque", kwargs={"slug": condominio.slug})
+        )
+    imagem = qrcode.make(url)
+    buffer = BytesIO()
+    imagem.save(buffer, format="PNG")
+    resposta = HttpResponse(buffer.getvalue(), content_type="image/png")
+    resposta["Content-Disposition"] = 'inline; filename="quiosque.png"'
+    resposta["Cache-Control"] = "private, max-age=300"
+    return resposta
 
 
 @login_required

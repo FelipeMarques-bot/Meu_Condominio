@@ -58,12 +58,17 @@
         {% endif %}
         {% if reserva.codigo_checkin %}
           <div class="sm:col-span-2">
-            <dt class="text-[0.6rem] font-semibold uppercase tracking-[0.16em] text-muted">Código de check-in</dt>
+            <dt class="text-[0.6rem] font-semibold uppercase tracking-[0.16em] text-muted">Código de apoio</dt>
             <dd class="mt-1 inline-flex rounded-xl bg-ink px-4 py-2 font-mono text-lg tracking-[0.25em] text-paper">{{ reserva.codigo_checkin }}</dd>
-            <img src="{% url 'reserva_qr' slug=condominio.slug pk=reserva.pk %}" alt="QR do check-in" class="mt-3 h-32 w-32 rounded-xl border border-line bg-white p-1">
-            {% if reserva.checkin_em and reserva.checkin_foto %}
+            <p class="mt-2 text-xs text-muted">O uso é confirmado escaneando o QR fixo no quiosque. Este código serve apenas como apoio para a portaria.</p>
+            {% if reserva.nao_usado %}
+              <p class="mt-3 inline-flex items-center gap-2 rounded-full border border-warn/35 bg-warn/10 px-3 py-1 text-xs font-semibold text-warn">
+                Reserva não usada · crédito de R$ {{ reserva.valor|floatformat:2 }} disponível
+              </p>
+              <a href="{% url 'reservar' slug=condominio.slug local_slug=reserva.local.slug %}" class="btn btn-primary mt-3 w-fit px-4 py-2 text-xs">Reservar em outro dia</a>
+            {% elif reserva.checkin_em %}
               <p class="mt-3 inline-flex items-center gap-2 rounded-full border border-ok/35 bg-ok/10 px-3 py-1 text-xs font-semibold text-ok">
-                Uso confirmado com foto em {{ reserva.checkin_em|date:"d/m/Y H:i" }}
+                Uso confirmado{% if reserva.checkin_origem %} via {{ reserva.get_checkin_origem_display }}{% endif %} em {{ reserva.checkin_em|date:"d/m/Y H:i" }}
               </p>
             {% endif %}
           </div>
@@ -91,8 +96,9 @@
         {% if reserva.status == 'aguardando_comprovante' or reserva.status == 'rejeitada' %}
           <a href="{% url 'pagamento' slug=condominio.slug pk=reserva.pk %}" class="btn btn-primary">Enviar comprovante</a>
         {% endif %}
-        {% if reserva.status == 'confirmada' and not reserva.checkin_em %}
-          <a href="{% url 'confirmar_uso' slug=condominio.slug pk=reserva.pk %}" class="btn btn-primary">Confirmar uso com foto</a>
+        {% if reserva.status == 'confirmada' and not reserva.checkin_em and not reserva.nao_usado %}
+          <a href="{% url 'quiosque' slug=condominio.slug %}" class="btn btn-primary">Abrir quiosque</a>
+          <a href="{% url 'confirmar_uso' slug=condominio.slug pk=reserva.pk %}" class="btn btn-ghost">Confirmar com foto</a>
         {% endif %}
         {% if pode_aprovar %}
           <a href="{% url 'analise_reserva' slug=condominio.slug pk=reserva.pk %}" class="btn btn-ghost">Analisar no painel</a>

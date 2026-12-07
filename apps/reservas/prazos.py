@@ -4,6 +4,8 @@ from django.utils import timezone
 
 from apps.core.models import ConfiguracaoCondominio
 from apps.core.notifications import (
+    notificar_falta_checkin,
+    notificar_lembrete_inicio,
     notificar_lembrete_reserva,
     notificar_prazo_vencido,
     notificar_reserva_expirada,
@@ -11,6 +13,8 @@ from apps.core.notifications import (
 )
 
 from .models import ListaEspera, Reserva
+
+TOLERANCIA_CHECKIN_MINUTOS = 30
 
 
 def _base():
@@ -91,6 +95,49 @@ def enviar_lembretes(dias: int = 1, agora=None) -> int:
     return total
 
 
+def enviar_lembretes_inicio(agora=None) -> int:
+    """Avisa o morador quando a reserva começa, pedindo o QR do quiosque."""
+    agora = agora or timezone.now()
+    limite = agora + timedelta(minutes=15)
+    total = 0
+    reservas = _base().filter(
+        status=Reserva.Status.CONFIRMADA,
+        checkin_em__isnull=True,
+        nao_usado=False,
+        lembrete_inicio_enviado=False,
+        inicio__lte=limite,
+        fim__gte=agora,
+    )
+    for reserva in reservas:
+        reserva.lembrete_inicio_enviado = True
+        reserva.save(update_fields=["lembrete_inicio_enviado", "atualizado_em"])
+        notificar_lembrete_inicio(reserva)
+        total += 1
+    return total
+
+
+def alertar_falta_checkin(agora=None) -> int:
+    """Avisa o síndico quando o QR do quiosque não foi escaneado."""
+    agora = agora or timezone.now()
+    limite = agora - timedelta(minutes=TOLERANCIA_CHECKIN_MINUTOS)
+    total = 0
+    reservas = _base().filter(
+        status=Reserva.Status.CONFIRMADA,
+        checkin_em__isnull=True,
+        nao_usado=False,
+        aviso_falta_checkin_em__isnull=True,
+        inicio__lte=limite,
+        inicio__gte=agora - timedelta(days=1),
+        fim__gte=agora - timedelta(hours=6),
+    )
+    for reserva in reservas:
+        reserva.aviso_falta_checkin_em = agora
+        reserva.save(update_fields=["aviso_falta_checkin_em", "atualizado_em"])
+        notificar_falta_checkin(reserva)
+        total += 1
+    return total
+
+
 def processar_prazos(dias_lembrete: int = 1) -> dict:
     from apps.core.vencimentos import enviar_avisos_vencimento
 
@@ -99,6 +146,8 @@ def processar_prazos(dias_lembrete: int = 1) -> dict:
         "expiradas": expirar_sem_comprovante(agora),
         "prazos_vencidos": alertar_prazos(agora),
         "lembretes": enviar_lembretes(dias_lembrete, agora),
+        "lembretes_inicio": enviar_lembretes_inicio(agora),
+        "falta_checkin": alertar_falta_checkin(agora),
         "avisos_vencimento": enviar_avisos_vencimento(),
     }
 
