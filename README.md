@@ -206,8 +206,9 @@ Comprovantes continuam no disco local (ou no R2, se configurado), porque o Cloud
 
 - **E-mail**: configure `EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` e `DEFAULT_FROM_EMAIL`. O aviso vai para o morador e para quem tem papel de síndico ou administradora (desde que o usuário tenha e-mail cadastrado).
 - **Telegram**: crie um bot com o `@BotFather`, coloque o token em `TELEGRAM_BOT_TOKEN`, adicione o bot ao grupo da administração e informe o `chat_id` em Configurações. O canal é gratuito e recebe novos pedidos, comprovantes, cancelamentos, expirações e prazos vencidos.
-- **Prazos automáticos**: em produção o próprio app roda a rotina a cada 6 horas (`AGENDADOR_INTERNO=True`), sem depender de cron externo. Ela expira reservas sem comprovante, aplica a política de prazo de análise e envia o lembrete das reservas do dia seguinte.
-- Se preferir um agendador externo, defina `AGENDADOR_INTERNO=False` e chame `/tarefas/prazos/<TAREFAS_TOKEN>/` uma vez por dia.
+- **Prazos e avisos de uso**: em produção o próprio app roda a rotina a cada 5 minutos (`AGENDADOR_INTERNO=True`), sem depender de cron externo. Ela expira reservas sem comprovante, aplica a política de prazo de análise, envia o lembrete das reservas do dia seguinte, avisa o morador no horário de início e alerta o síndico quando o QR do quiosque não for escaneado.
+- **Confirmação por QR**: o morador escaneia o QR fixo do quiosque, entra na página do condomínio e confirma o uso da reserva do dia. Se o síndico marcar a reserva como não usada, o morador recebe um crédito para um novo agendamento.
+- Se preferir um agendador externo, defina `AGENDADOR_INTERNO=False` e chame `/tarefas/prazos/<TAREFAS_TOKEN>/` a cada 5 minutos.
 - Sem `TAREFAS_TOKEN`, o endpoint responde 404 e nada roda sozinho — os prazos continuam visíveis no painel, mas sem aviso automático.
 
 ## Leitura automática do comprovante (OCR)
