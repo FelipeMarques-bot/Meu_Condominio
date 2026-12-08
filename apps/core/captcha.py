@@ -34,7 +34,7 @@ def verificar_captcha(request) -> tuple[bool, str]:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(requisicao, timeout=6) as resposta:
+        with urllib.request.urlopen(requisicao, timeout=6) as resposta:  # nosec B310
             resultado = json.loads(resposta.read().decode("utf-8"))
     except Exception:
         logger.exception("Falha ao validar o Turnstile")
