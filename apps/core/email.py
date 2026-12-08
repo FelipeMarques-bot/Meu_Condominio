@@ -77,7 +77,7 @@ def _enviar_api(assunto: str, corpo: str, contatos: list[str]) -> bool:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(requisicao, timeout=15) as resposta:
+        with urllib.request.urlopen(requisicao, timeout=15) as resposta:  # nosec B310
             return 200 <= resposta.status < 300
     except urllib.error.HTTPError as erro:
         detalhe = erro.read().decode("utf-8", errors="replace")[:500]
